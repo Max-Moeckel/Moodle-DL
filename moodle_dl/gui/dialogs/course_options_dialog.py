@@ -2,6 +2,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import (
 from moodle_dl.config import ConfigHelper
 from moodle_dl.gui.style_utils import set_status_text
 from moodle_dl.gui.workers import FetchSectionsWorker
+from moodle_dl.section_date import get_date_prefix_format
 
 
 class CourseOptionsDialog(QDialog):
@@ -52,6 +54,29 @@ class CourseOptionsDialog(QDialog):
         self.cb_create_dir.setChecked(True)
         self.cb_create_dir.setToolTip(self.tr('Create subdirectories matching the Moodle course section structure.'))
         form.addRow(self.cb_create_dir)
+
+        global_format, global_order = self.config.get_section_date_settings()
+        self.date_prefix_combo = QComboBox()
+        state = self.tr('on') if global_format is not None else self.tr('off')
+        self.date_prefix_combo.addItem(self.tr('Use global setting ({})').format(state), None)
+        self.date_prefix_combo.addItem(self.tr('On'), True)
+        self.date_prefix_combo.addItem(self.tr('Off'), False)
+        self.date_prefix_combo.setToolTip(
+            self.tr(
+                'Prefix section folders with the date found in the section name, so that they sort chronologically'
+                ' (e.g. "11.11.2026 (4) Style" -> "26-11-11 (4) Style").'
+            )
+        )
+        form.addRow(self.tr('Date Prefix:'), self.date_prefix_combo)
+
+        self.date_order_combo = QComboBox()
+        self.date_order_combo.addItem(self.tr('Use global setting ({})').format(global_order), None)
+        self.date_order_combo.addItem(self.tr('Automatic (all notations)'), 'auto')
+        self.date_order_combo.addItem(self.tr('Day first (11.12.2026, 11/12/2026, 11. Dezember)'), 'dmy')
+        self.date_order_combo.addItem(self.tr('Month first (12/11/2026, Dec 11, 2026)'), 'mdy')
+        self.date_order_combo.addItem(self.tr('Year first (2026-12-11)'), 'ymd')
+        self.date_order_combo.setToolTip(self.tr('How dates are written in the section names of this course.'))
+        form.addRow(self.tr('Date Notation:'), self.date_order_combo)
 
         layout.addLayout(form)
 
@@ -93,6 +118,14 @@ class CourseOptionsDialog(QDialog):
         course_opts = options.get(str(self.course_id), {})
         self.custom_name_input.setText(course_opts.get('overwrite_name_with', ''))
         self.cb_create_dir.setChecked(course_opts.get('create_directory_structure', True))
+        self._date_prefix_option = course_opts.get('section_date_prefix', None)
+        prefix = self._date_prefix_option
+        if prefix is not None:
+            prefix = get_date_prefix_format(prefix) is not None
+        self.date_prefix_combo.setCurrentIndex(max(0, self.date_prefix_combo.findData(prefix)))
+        self.date_order_combo.setCurrentIndex(
+            max(0, self.date_order_combo.findData(course_opts.get('section_date_order', None)))
+        )
 
     def _on_fetch_sections(self) -> None:
         """Fetch sections from Moodle for this course."""
@@ -149,6 +182,14 @@ class CourseOptionsDialog(QDialog):
         if custom_name:
             course_opts['overwrite_name_with'] = custom_name
         course_opts['create_directory_structure'] = self.cb_create_dir.isChecked()
+
+        prefix = self.date_prefix_combo.currentData()
+        if prefix is True and get_date_prefix_format(self._date_prefix_option) is not None:
+            prefix = self._date_prefix_option  # keep a custom strftime format set in the config file
+        if prefix is not None:
+            course_opts['section_date_prefix'] = prefix
+        if self.date_order_combo.currentData() is not None:
+            course_opts['section_date_order'] = self.date_order_combo.currentData()
 
         # Save excluded sections
         if self._section_checkboxes:

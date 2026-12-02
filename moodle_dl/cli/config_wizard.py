@@ -6,6 +6,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
+from moodle_dl.section_date import get_date_prefix_format
 from moodle_dl.types import Course, MoodleDlOpts
 from moodle_dl.utils import Cutie, Log
 from moodle_dl.utils import PathTools as PT
@@ -349,6 +350,9 @@ class ConfigWizard:
             changed = True
             current_course_settings.update({'create_directory_structure': create_directory_structure})
 
+        if self._change_section_date_settings_of(current_course_settings):
+            changed = True
+
         excluded_sections = current_course_settings.get('excluded_sections', [])
 
         change_excluded_sections_prompt = 'Do you want to exclude individual sections of this course from download?'
@@ -376,6 +380,69 @@ class ConfigWizard:
         if changed:
             options_of_courses.update({str(course.id): current_course_settings})
             self.config.set_property('options_of_courses', options_of_courses)
+
+    def _change_section_date_settings_of(self, current_course_settings: Dict) -> bool:
+        """
+        Asks if the section folders of a course should be prefixed with a date and how dates are written.
+        Updates current_course_settings in place.
+        @return: True if the settings changed
+        """
+        global_format, global_order = self.config.get_section_date_settings()
+        old_prefix = current_course_settings.get('section_date_prefix', None)
+        old_order = current_course_settings.get('section_date_order', None)
+
+        print('')
+        Log.blue(
+            'Should the section folders of this course be prefixed with the date found in the section name?'
+            + ' (e.g. "11.11.2026 (4) Style" -> "26-11-11 (4) Style", so that they sort chronologically)'
+        )
+        prefix_choices = [
+            f'Use global setting (currently {"on" if global_format is not None else "off"})',
+            'Yes',
+            'No',
+        ]
+        if old_prefix is None:
+            selected_index = 0
+        else:
+            selected_index = 1 if get_date_prefix_format(old_prefix) is not None else 2
+        selected = Cutie.select(options=prefix_choices, selected_index=selected_index)
+        if selected == 0:
+            new_prefix = None
+        elif selected == 1:
+            # Keep a custom strftime format that was set in the config file
+            new_prefix = old_prefix if get_date_prefix_format(old_prefix) is not None else True
+        else:
+            new_prefix = False
+
+        new_order = old_order
+        prefix_enabled = get_date_prefix_format(new_prefix) is not None if new_prefix is not None else global_format
+        if prefix_enabled:
+            print('')
+            Log.blue('How are the dates written in the section names of this course?')
+            orders = [None, 'auto', 'dmy', 'mdy', 'ymd']
+            order_choices = [
+                f'Use global setting (currently {global_order})',
+                'auto: recognize all notations below (01/02/2026 is read as 1 February)',
+                'dmy: day first (11.12.2026, 11.12., Di. 1.12., 11/12/2026, 11. Dezember 2026)',
+                'mdy: month first (12/11/2026, Dec 11, 2026, December 11th)',
+                'ymd: year first (2026-12-11, 2026/12/11)',
+            ]
+            selected_index = orders.index(old_order) if old_order in orders else 0
+            new_order = orders[Cutie.select(options=order_choices, selected_index=selected_index)]
+
+        changed = False
+        for key, old_value, new_value in (
+            ('section_date_prefix', old_prefix, new_prefix),
+            ('section_date_order', old_order, new_order),
+        ):
+            if new_value == old_value:
+                continue
+            changed = True
+            if new_value is None:
+                current_course_settings.pop(key, None)
+            else:
+                current_course_settings[key] = new_value
+        return changed
 
     def _select_should_download_submissions(self):
         """

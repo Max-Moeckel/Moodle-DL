@@ -206,9 +206,11 @@ class File:
 
 
 class Course:
-    def __init__(self, _id: int, fullname: str, files: List[File] = None):
+    def __init__(self, _id: int, fullname: str, files: List[File] = None, startdate: int = None):
         self.id = _id
         self.fullname = PT.to_valid_name(fullname, is_file=False)
+        # Start of the course as unix timestamp (only known for courses fetched from Moodle)
+        self.startdate = startdate
         if files is not None:
             self.files = files
         else:

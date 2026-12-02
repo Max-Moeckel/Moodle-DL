@@ -3,8 +3,9 @@ import os
 import sys
 import threading
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
+from moodle_dl.section_date import DEFAULT_DATE_ORDER, get_date_order, get_date_prefix_format
 from moodle_dl.types import DownloadOptions, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import PathTools as PT
 
@@ -136,6 +137,18 @@ class ConfigHelper:
     def get_course_filter_mode(self) -> str:
         # return the course filter mode ("whitelist" or "blacklist")
         return self.get_property_or("course_filter_mode", "blacklist")
+
+    def get_section_date_settings(self, course_id: int = None) -> Tuple[Optional[str], str]:
+        # return the strftime format used to prefix section folders with a date (None if disabled)
+        # and the order in which dates are written in section names ('auto', 'dmy', 'mdy' or 'ymd').
+        # Options set for a course in options_of_courses override the global options.
+        prefix = self.get_property_or('section_date_prefix', False)
+        order = self.get_property_or('section_date_order', DEFAULT_DATE_ORDER)
+        if course_id is not None:
+            course_options = self.get_options_of_courses().get(str(course_id), None) or {}
+            prefix = course_options.get('section_date_prefix', prefix)
+            order = course_options.get('section_date_order', order)
+        return get_date_prefix_format(prefix), get_date_order(order)
 
     def get_download_course_ids(self) -> str:
         # return a stored list of course ids hat should be downloaded

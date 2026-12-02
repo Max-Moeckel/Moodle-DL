@@ -4,8 +4,9 @@ import logging
 import mimetypes
 import re
 import urllib.parse as urlparse
-from typing import Dict, List
+from typing import Callable, Dict, List, Optional, Tuple
 
+from moodle_dl.section_date import DEFAULT_DATE_ORDER, add_date_prefix
 from moodle_dl.types import Course, File, MoodleURL
 
 
@@ -14,24 +15,48 @@ class ResultBuilder:
     Combines all fetched mod files and core course files to one result based on File objects
     """
 
-    def __init__(self, moodle_url: MoodleURL, version: int, mod_plurals: Dict):
+    def __init__(
+        self,
+        moodle_url: MoodleURL,
+        version: int,
+        mod_plurals: Dict,
+        section_date_settings: Callable[[int], Tuple[Optional[str], str]] = None,
+    ):
+        """
+        @param section_date_settings: Returns for a course id the strftime format of the date prefix of
+                                      section folders (None if disabled) and the date order of section names
+        """
         self.version = version
+        self.section_date_settings = section_date_settings
         self.moodle_url = moodle_url
         self.moodle_domain = moodle_url.domain
         self.mod_plurals = mod_plurals
 
-    def get_files_in_sections(self, course_sections: List[Dict], fetched_mods: Dict[str, Dict]) -> List[File]:
+    def get_files_in_sections(
+        self,
+        course_sections: List[Dict],
+        fetched_mods: Dict[str, Dict],
+        course_startdate: int = None,
+        date_prefix_format: str = None,
+        date_order: str = DEFAULT_DATE_ORDER,
+    ) -> List[File]:
         """
         Iterates over all sections of a course to find files (or modules).
         @param course_sections: Contains the sections of the course
         @param fetched_mods: Contains the fetched mods of the course
+        @param course_startdate: Start of the course (unix timestamp), used for dates without a year
+        @param date_prefix_format: If set, section names containing a date are prefixed with it (strftime format)
+        @param date_order: Order in which dates are written in the section names, see section_date.py
         @return: A list of files of the course.
         """
         files = []
         for section in course_sections:
+            section_name = section.get('name', '')
+            if date_prefix_format is not None:
+                section_name = add_date_prefix(section_name, date_prefix_format, course_startdate, date_order)
             location = {
                 'section_id': section.get('id', 0),
-                'section_name': section.get('name', ''),
+                'section_name': section_name,
             }
             section_modules = section.get('modules', [])
             files += self._get_files_in_modules(section_modules, fetched_mods, **location)
@@ -437,4 +462,10 @@ class ResultBuilder:
             for mod_name, mod_courses in fetched_mods_files.items():
                 fetched_mods[mod_name] = mod_courses.get(course.id, {})
 
-            course.files = self.get_files_in_sections(course_sections, fetched_mods)
+            date_prefix_format, date_order = None, DEFAULT_DATE_ORDER
+            if self.section_date_settings is not None:
+                date_prefix_format, date_order = self.section_date_settings(course.id)
+
+            course.files = self.get_files_in_sections(
+                course_sections, fetched_mods, course.startdate, date_prefix_format, date_order
+            )
