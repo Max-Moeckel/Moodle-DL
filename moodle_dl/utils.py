@@ -443,6 +443,13 @@ class PathTools:
         # so we need to unescape the string
         name = html.unescape(name)
 
+        if not is_file:
+            # Since Moodle 4.5 the names of subsections (mod_subsection) are delivered wrapped in HTML,
+            # e.g. '<span class="course-mod_subsection">Slides:</span>'. Remove the tags and a trailing
+            # colon (which would otherwise end up as a full width colon) to get clean folder names.
+            name = re.sub(r'<[^>]+>', '', name)
+            name = name.strip().rstrip(':')
+
         # Moodle and other websites often use full width characters and other weird UTF-8 codes, we normalize this
         name = unicodedata.normalize('NFKC', name)
 
