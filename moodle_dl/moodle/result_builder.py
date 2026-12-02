@@ -5,8 +5,9 @@ import logging
 import mimetypes
 import re
 import urllib.parse as urlparse
-from typing import Dict, List
+from typing import Callable, Dict, List, Optional, Tuple
 
+from moodle_dl.section_date import DEFAULT_DATE_ORDER, add_date_prefix
 from moodle_dl.types import Course, File, MoodleURL
 from moodle_dl.utils import PathTools as PT
 
@@ -16,21 +17,48 @@ class ResultBuilder:
     Combines all fetched mod files and core course files to one result based on File objects
     """
 
-    def __init__(self, moodle_url: MoodleURL, version: int, mod_plurals: Dict):
+    def __init__(
+        self,
+        moodle_url: MoodleURL,
+        version: int,
+        mod_plurals: Dict,
+        section_date_settings: Callable[[int], Tuple[Optional[str], str]] = None,
+    ):
+        """
+        @param section_date_settings: Returns for a course id the strftime format of the date prefix of
+                                      section folders (None if disabled) and the date order of section names
+        """
         self.version = version
+        self.section_date_settings = section_date_settings
         self.moodle_url = moodle_url
         self.moodle_domain = moodle_url.domain
         self.mod_plurals = mod_plurals
 
-    def get_files_in_sections(self, course_sections: List[Dict], fetched_mods: Dict[str, Dict]) -> List[File]:
+    def get_files_in_sections(
+        self,
+        course_sections: List[Dict],
+        fetched_mods: Dict[str, Dict],
+        course_startdate: int = None,
+        date_prefix_format: str = None,
+        date_order: str = DEFAULT_DATE_ORDER,
+    ) -> List[File]:
         """
         Iterates over all sections of a course to find files (or modules).
         @param course_sections: Contains the sections of the course
         @param fetched_mods: Contains the fetched mods of the course
+        @param course_startdate: Start of the course (unix timestamp), used for dates without a year
+        @param date_prefix_format: If set, section names containing a date are prefixed with it (strftime format)
+        @param date_order: Order in which dates are written in the section names, see section_date.py
         @return: A list of files of the course.
         """
         files = []
-        section_names = self._get_section_names(course_sections)
+        rename = None
+        if date_prefix_format is not None:
+
+            def rename(name: str) -> str:
+                return add_date_prefix(name, date_prefix_format, course_startdate, date_order)
+
+        section_names = self._get_section_names(course_sections, rename)
         for section in course_sections:
             location = {
                 'section_id': section.get('id', 0),
@@ -55,12 +83,13 @@ class ResultBuilder:
         return files
 
     @staticmethod
-    def _get_section_names(course_sections: List[Dict]) -> Dict[int, str]:
+    def _get_section_names(course_sections: List[Dict], rename: Callable[[str], str] = None) -> Dict[int, str]:
         """
         Since Moodle 4.5 sections can contain subsections (mod_subsection). The API lists a subsection as
         an own top-level section; only the parent section references it with a module of type 'subsection'
         whose customdata contains the id of the subsection.
         @param course_sections: Contains the sections of the course
+        @param rename: Applied to the name of every (sub)section, e.g. to add a date prefix
         @return: Section name by section id, where subsections are prefixed with the names of their parents,
                  separated by PathTools.SECTION_SEPARATOR
         """
@@ -69,6 +98,8 @@ class ResultBuilder:
         for section in course_sections:
             section_id = section.get('id', 0)
             names[section_id] = section.get('name', '')
+            if rename is not None:
+                names[section_id] = rename(names[section_id])
             for module in section.get('modules', []):
                 if module.get('modname', '') != 'subsection':
                     continue
@@ -476,4 +507,10 @@ class ResultBuilder:
             for mod_name, mod_courses in fetched_mods_files.items():
                 fetched_mods[mod_name] = mod_courses.get(course.id, {})
 
-            course.files = self.get_files_in_sections(course_sections, fetched_mods)
+            date_prefix_format, date_order = None, DEFAULT_DATE_ORDER
+            if self.section_date_settings is not None:
+                date_prefix_format, date_order = self.section_date_settings(course.id)
+
+            course.files = self.get_files_in_sections(
+                course_sections, fetched_mods, course.startdate, date_prefix_format, date_order
+            )

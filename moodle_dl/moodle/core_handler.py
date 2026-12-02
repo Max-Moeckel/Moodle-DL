@@ -52,7 +52,7 @@ class CoreHandler:
 
         results = []
         for course in courses:
-            results.append(Course(course.get('id', 0), course.get('fullname', '')))
+            results.append(Course(course.get('id', 0), course.get('fullname', ''), startdate=course.get('startdate')))
             # We could also extract here the course summary and intro files
         return results
 
@@ -73,7 +73,9 @@ class CoreHandler:
         results = []
         for course in courses:
             if course.get('visible', 0) == 1:
-                results.append(Course(course.get('id', 0), course.get('fullname', '')))
+                results.append(
+                    Course(course.get('id', 0), course.get('fullname', ''), startdate=course.get('startdate'))
+                )
         return results
 
     def fetch_courses_info(self, course_ids: List[int]) -> List[Course]:
@@ -95,7 +97,7 @@ class CoreHandler:
 
         results = []
         for course in courses:
-            results.append(Course(course.get('id', 0), course.get('fullname', '')))
+            results.append(Course(course.get('id', 0), course.get('fullname', ''), startdate=course.get('startdate')))
             # We could also extract here the course summary and intro files
         return results
 
