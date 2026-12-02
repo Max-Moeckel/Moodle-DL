@@ -670,6 +670,14 @@ class Task:
 
         old_path = self.file.old_file.saved_to
         if not os.path.exists(old_path):
+            # The file may already have been moved by an earlier run without the move being saved in the
+            # database. If a file with the same name exists at the new location, keep using it.
+            already_moved_path = str(Path(self.destination) / os.path.basename(old_path))
+            if already_moved_path != self.file.saved_to and os.path.isfile(already_moved_path):
+                logging.debug('[%d] Old file was already moved to "%s"', self.task_id, already_moved_path)
+                PT.remove_file(self.file.saved_to)
+                self.file.saved_to = already_moved_path
+                return True
             return False
 
         logging.debug('[%d] Moving old file "%s" to new target location', self.task_id, old_path)
@@ -725,6 +733,8 @@ class Task:
             # Try to move the old file if it still exists
             if self.file.moved:
                 if self.move_old_file():
+                    # Report the success, otherwise the move is never saved in the database
+                    self.report_success()
                     return True
 
             if self.file.content_type == 'description':
