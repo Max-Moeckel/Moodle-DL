@@ -1,5 +1,6 @@
 import hashlib
 import html
+import json
 import logging
 import mimetypes
 import re
@@ -7,6 +8,7 @@ import urllib.parse as urlparse
 from typing import Dict, List
 
 from moodle_dl.types import Course, File, MoodleURL
+from moodle_dl.utils import PathTools as PT
 
 
 class ResultBuilder:
@@ -28,10 +30,11 @@ class ResultBuilder:
         @return: A list of files of the course.
         """
         files = []
+        section_names = self._get_section_names(course_sections)
         for section in course_sections:
             location = {
                 'section_id': section.get('id', 0),
-                'section_name': section.get('name', ''),
+                'section_name': section_names.get(section.get('id', 0), section.get('name', '')),
             }
             section_modules = section.get('modules', [])
             files += self._get_files_in_modules(section_modules, fetched_mods, **location)
@@ -50,6 +53,42 @@ class ResultBuilder:
         files += self._get_files_not_on_main_page(fetched_mods)
 
         return files
+
+    @staticmethod
+    def _get_section_names(course_sections: List[Dict]) -> Dict[int, str]:
+        """
+        Since Moodle 4.5 sections can contain subsections (mod_subsection). The API lists a subsection as
+        an own top-level section; only the parent section references it with a module of type 'subsection'
+        whose customdata contains the id of the subsection.
+        @param course_sections: Contains the sections of the course
+        @return: Section name by section id, where subsections are prefixed with the names of their parents,
+                 separated by PathTools.SECTION_SEPARATOR
+        """
+        names = {}
+        parent_of = {}
+        for section in course_sections:
+            section_id = section.get('id', 0)
+            names[section_id] = section.get('name', '')
+            for module in section.get('modules', []):
+                if module.get('modname', '') != 'subsection':
+                    continue
+                try:
+                    subsection_id = int(json.loads(module.get('customdata') or '{}').get('sectionid'))
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                parent_of[subsection_id] = section_id
+
+        full_names = {}
+        for section_id, name in names.items():
+            parts = [name]
+            seen = {section_id}
+            parent_id = parent_of.get(section_id)
+            while parent_id is not None and parent_id in names and parent_id not in seen:
+                parts.insert(0, names[parent_id])
+                seen.add(parent_id)
+                parent_id = parent_of.get(parent_id)
+            full_names[section_id] = PT.SECTION_SEPARATOR.join(parts)
+        return full_names
 
     def _get_files_in_modules(self, section_modules: List, fetched_mods: Dict[str, Dict], **location) -> List[File]:
         """
