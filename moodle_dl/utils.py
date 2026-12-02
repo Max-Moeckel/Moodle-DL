@@ -621,7 +621,7 @@ class PathTools:
         path = str(
             Path(storage_path)
             / PathTools.to_valid_name(course_fullname, is_file=False)
-            / PathTools.to_valid_name(file_section_name, is_file=False)
+            / PathTools.section_path(file_section_name)
             / PathTools.to_valid_name(file_module_name, is_file=False)
             / PathTools.sanitize_path(file_path).strip('/')
         )
@@ -641,10 +641,23 @@ class PathTools:
         path = str(
             Path(storage_path)
             / PathTools.to_valid_name(course_fullname, is_file=False)
-            / PathTools.to_valid_name(file_section_name, is_file=False)
+            / PathTools.section_path(file_section_name)
             / PathTools.sanitize_path(file_path).strip('/')
         )
         return path
+
+    # Separates the names of a section and its subsections (mod_subsection) in File.section_name
+    SECTION_SEPARATOR = ' » '
+
+    @staticmethod
+    def section_path(section_name: str) -> str:
+        """
+        @param section_name: The name of a section. Subsections are stored as
+                             'Section » Subsection' (see SECTION_SEPARATOR).
+        @return: A relative path with one folder per (sub)section.
+        """
+        parts = section_name.split(PathTools.SECTION_SEPARATOR)
+        return str(Path(*[PathTools.to_valid_name(part, is_file=False) for part in parts]))
 
     @staticmethod
     def flat_path_of_file(storage_path: str, course_fullname: str, file_path: str):
